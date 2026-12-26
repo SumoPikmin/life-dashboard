@@ -299,27 +299,6 @@
     </details>
   </section>
 
-  <section class="lw-section" id="agenda">
-    <div class="lw-section-head">
-      <h2 class="lw-h2">This week’s tasks &amp; later dates</h2>
-      <span class="lw-note">Everything not already under Today and Next up</span>
-    </div>
-    <div class="lw-card lw-agenda">
-      <div class="lw-tasks" id="lw-tasks"></div>
-      <div class="lw-task-col" id="lw-upcoming">
-        <div class="lw-task-col-head"><strong>Later dates</strong><span class="lw-note">after Next up, within 90 days</span></div>
-        <ul class="lw-list" id="lw-dates"></ul>
-      </div>
-    </div>
-  </section>
-
-  <section class="lw-section" id="insights">
-    <div class="lw-section-head">
-      <h2 class="lw-h2">Worth a look</h2>
-      <span class="lw-note">Recomputed from Notion on every sync</span>
-    </div>
-    <div class="lw-card"><ul class="lw-list lw-themes" id="lw-insights"></ul></div>
-  </section>
 </div>
 
 <script>
@@ -436,46 +415,6 @@ dash.calc('summary', {
       next_year_budget: budget,
       monthly_saving: Math.round(budget / 12),
     }];
-  },
-});
-
-dash.calc('insights', {
-  title: 'Insights by area',
-  description: 'Rules over projects, goals and tasks: gaps between goals and projects, missing next actions, unsorted tasks, budgets.',
-  inputs: ['items', 'areas'],
-  fn: (items, areas) => {
-    // Each point: a short title, one line of detail, and the items it is about as chips.
-    const out = [];
-    const chip = (x) => ({ name: x.name, url: x.url || '', area: x.area || '' });
-    const add = (level, area, title, detail, theme, chips) => out.push({ id: 'i' + out.length, level, area, title, detail, theme, chips: chips || [], text: title + (detail ? ': ' + detail : '') });
-    const s = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
-    const main = areas.filter((a) => a.area !== 'Unassigned');
-    const goals = items.filter((i) => i.kind === 'goal');
-    const projects = items.filter((i) => i.kind === 'project');
-    const tasks = items.filter((i) => i.kind === 'task' && i.status !== 'Done');
-
-    const noProject = goals.filter((g) => g.status === 'Active' && g.links === 0);
-    if (noProject.length) add('warn', noProject.length === 1 ? noProject[0].area : '', s(noProject.length, 'active goal') + ' without a project', 'Link each to a project, or start one, so it has a plan and a next action.', 'Plans', noProject.map(chip));
-    const nyIdeas = goals.filter((g) => g.scope === 'Next Year' && g.status === 'Idea');
-    if (nyIdeas.length) add('warn', new Set(nyIdeas.map((g) => g.area)).size === 1 ? nyIdeas[0].area : '', s(nyIdeas.length, 'next-year goal') + ' not started', 'Still marked Idea: decide whether each one is in for next year.', 'Plans', nyIdeas.map(chip));
-    const goalNoProj = main.filter((a) => a.goals_active > 0 && a.projects === 0);
-    for (const a of goalNoProj) add('warn', a.area, a.area + ': goals but no project', s(a.goals_active, 'active goal') + ' and nothing carrying them yet.', 'Plans');
-
-    const noNext = projects.filter((p) => !p.next);
-    if (noNext.length) add('warn', noNext.length === 1 ? noNext[0].area : '', s(noNext.length, 'project') + ' without a next action', 'Add one concrete next step to each.', 'Housekeeping', noNext.map(chip));
-    const noArea = projects.filter((p) => p.area === 'Unassigned');
-    if (noArea.length) add('info', '', s(noArea.length, 'project') + ' without a life area', 'Set the Area on the projects board so it shows up in the right place.', 'Housekeeping', noArea.map(chip));
-    const unsorted = tasks.filter((t) => t.area === 'Unassigned');
-    if (unsorted.length) add('info', '', s(unsorted.length, 'task') + ' without a life area', unsorted.length + ' of ' + tasks.length + ' open tasks in the Task Planner.', 'Housekeeping', unsorted.slice(0, 6).map(chip).concat(unsorted.length > 6 ? [{ name: '+' + (unsorted.length - 6) + ' more', url: '', area: '' }] : []));
-    const capture = tasks.filter((t) => t.status === 'Capture');
-    if (capture.length >= 5) add('info', '', s(capture.length, 'item') + ' in Capture', 'Waiting to be sorted into Daily, Weekly or On-Hold.', 'Housekeeping');
-
-    const ideas = main.map((a) => [a.area, a.goals_idea]).sort((x, y) => y[1] - x[1]);
-    const allIdeas = main.reduce((t, a) => t + a.goals_idea, 0);
-    if (ideas[0] && ideas[0][1]) add('info', ideas[0][0], 'Most of your ideas are in ' + ideas[0][0], ideas[0][1] + ' of ' + allIdeas + ' Impossible List ideas.', 'Balance');
-
-    const rank = { warn: 0, info: 1, ok: 2 };
-    return out.sort((a, b) => rank[a.level] - rank[b.level]);
   },
 });
 
@@ -639,7 +578,7 @@ dash.calc('dates', {
       { label: 'Active projects', n: d.projects, sub: 'in ' + plural(d.project_areas, 'life area', 'life areas'), color: 'var(--a-career)', go: () => jump('#areas') },
       { label: 'Active goals', n: d.goals_active, sub: nyIdeas ? plural(nyIdeas, 'next-year goal', 'next-year goals') + ' not started' : 'every next-year goal started', cls: nyIdeas ? 'is-warn' : 'is-ok',
         bar: d.goals_active + nyIdeas ? d.goals_active / (d.goals_active + nyIdeas) : 0, color: 'var(--a-health)', go: () => jump('#areas') },
-      { label: 'This week', n: d.tasks_open, small: 'tasks', sub: [p1 ? p1 + ' P1' : '', d.tasks_capture ? d.tasks_capture + ' in Capture' : ''].filter(Boolean).join(' · ') || 'nothing urgent', color: 'var(--a-learning)', go: () => jump('#agenda') },
+      { label: 'This week', n: d.tasks_open, small: 'tasks', sub: [p1 ? p1 + ' P1' : '', d.tasks_capture ? d.tasks_capture + ' in Capture' : ''].filter(Boolean).join(' · ') || 'nothing urgent', color: 'var(--a-learning)', go: () => jump('#overview') },
       { label: 'Impossible List', n: d.goals_done, small: 'of ' + d.goals_total + ' done', bar: d.done_share, sub: FMT.pct(d.done_share) + ' of your list', color: 'var(--a-travel)',
         go: () => { if (window.SkillTree && window.SkillTree.openTab) window.SkillTree.openTab('bucket'); location.hash = '#skills'; } },
       { label: 'Next-year budget', n: FMT.eur(d.next_year_budget), sub: FMT.eur(d.monthly_saving) + '/month · ' + (fund.uncovered >= 1 ? FMT.eur(Math.round(fund.uncovered)) + '/month not in the budget' : 'covered by your budget lines'),
@@ -654,26 +593,6 @@ dash.calc('dates', {
       b.addEventListener('click', x.go);
       box.append(b);
     }
-  }
-
-  /* The money point needs the budget, so it is built here rather than in the calc. */
-  function moneyPoint() {
-    if (state('summary', 'items') !== 'ok') return [];
-    const d = dash.data('summary').data[0];
-    if (!d.next_year_budget) return [];
-    const f = goalFunding(), lines = f.lines;
-    const parts = [];
-    if (f.travel) parts.push(lines.travel ? 'Travel goals (' + FMT.eur(f.travel) + ') ' + (f.travelGap >= 1 ? 'are ' + FMT.eur(Math.round(f.travelGap)) + ' a month more than the Travel line (' + FMT.eur(lines.travel) + ').' : 'fit in the Travel line (' + FMT.eur(lines.travel) + ' a month).') : 'Travel goals (' + FMT.eur(f.travel) + ') have no Travel line yet.');
-    if (f.other) parts.push('Other goals (' + FMT.eur(f.other) + ') ' + (f.otherGap >= 1 ? (lines.other ? 'are ' + FMT.eur(Math.round(f.otherGap)) + ' a month more than your hobby/sport lines.' : 'have no budget line: ' + FMT.eur(Math.round(f.otherGap)) + ' a month, or a sinking fund, would cover them.') : 'fit in your hobby/sport lines.'));
-    const top = dash.data('items').data.filter((g) => g.kind === 'goal' && g.scope === 'Next Year' && g.status !== 'Done' && g.status !== 'Archived' && g.budget)
-      .sort((a, b) => b.budget - a.budget).slice(0, 4);
-    return [{
-      level: f.uncovered >= 1 ? 'warn' : 'ok', area: 'Finance', theme: 'Money',
-      title: f.uncovered >= 1 ? FMT.eur(Math.round(f.uncovered)) + ' a month of next year’s goals isn’t budgeted' : 'Next year’s goals fit your budget',
-      detail: parts.join(' ') +
-        (lines.saving ? ' Your ' + FMT.eur(lines.saving) + ' of saving stays for ' + lines.savingItems.map((x) => x.name).join(' and ') + '.' : ''),
-      chips: top.map((g) => ({ name: g.name + ' · ' + FMT.eur(g.budget), url: g.url, area: g.area })),
-    }];
   }
 
   /* What is worth knowing about one area right now, most pressing first: [level, text]. */
@@ -953,115 +872,7 @@ dash.calc('dates', {
   }
   
 
-  function insights() {
-    const box = $('#lw-insights');
-    if (hold(box, state('insights'))) return;
-    box.classList.remove('dash-skeleton');
-    const rows = [...dash.data('insights').data, ...moneyPoint()];
-    if (!rows.length) { box.append(el('li', 'lw-note', 'Nothing flagged.')); return; }
-    // Grouped by theme: what to plan, what to tidy, how your areas balance, money.
-    const THEMES = [['Plans', 'Plans to firm up', 'var(--color-warn)'], ['Housekeeping', 'Housekeeping', 'var(--cds-chart-axis)'],
-      ['Balance', 'Balance across areas', 'var(--a-learning)'], ['Money', 'Money', 'var(--a-finance)']];
-    for (const [key, label, color] of THEMES) {
-      const list = rows.filter((r) => (r.theme || 'Housekeeping') === key);
-      if (!list.length) continue;
-      const group = el('li', 'lw-group');
-      const head = el('div', 'lw-group-head'); head.style.setProperty('--g', color);
-      head.append(el('i'), document.createTextNode(label + ' · ' + list.length));
-      group.append(head);
-      for (const r of list) {
-        const row = el('div', 'lw-point'); row.dataset.level = r.level;
-        const top = el('div', 'lw-point-top');
-        top.append(el('strong', '', r.title || r.text));
-        if (r.area) { const a = el('span', 'lw-point-area'); a.append(dot(r.area), document.createTextNode(SHORT[r.area] || r.area)); top.append(a); }
-        row.append(top);
-        if (r.detail) row.append(el('div', 'lw-point-detail', r.detail));
-        if (r.chips && r.chips.length) {
-          const chips = el('div', 'lw-point-chips');
-          for (const x of r.chips) {
-            const c = x.url ? link(x.name, x.url, 'lw-point-chip') : el('span', 'lw-point-chip', x.name);
-            if (x.area) paint(c, x.area);
-            chips.append(c);
-          }
-          row.append(chips);
-        }
-        group.append(row);
-      }
-      box.append(group);
-    }
-  }
-
-  function tasks() {
-    const box = $('#lw-tasks');
-    if (hold(box, state('items'))) return;
-    box.classList.remove('dash-skeleton');
-    const all = dash.data('items').data.filter((x) => x.kind === 'task' && x.status !== 'Done');
-    const rankP = { P1: 0, P2: 1, P3: 2 };
-    // Daily tasks are listed under Today in the briefing; this is the weekly review list.
-    for (const [status, label, note] of [['Weekly', 'This week', 'before Sunday']]) {
-      const list = all.filter((x) => x.status === status).sort((a, b) => (rankP[a.scope] ?? 9) - (rankP[b.scope] ?? 9) || a.name.localeCompare(b.name));
-      const col = el('div', 'lw-task-col');
-      const head = el('div', 'lw-task-col-head');
-      head.append(el('strong', '', label + ' · ' + list.length), el('span', 'lw-note', note));
-      col.append(head);
-      if (!list.length) col.append(el('p', 'lw-note', 'Nothing here.'));
-      for (const x of list) {
-        const row = paint(el('div', 'lw-task'), x.area);
-        row.append(dot(x.area), link(x.name, x.url),
-          el('span', 'lw-tag' + (x.scope === 'P1' ? ' is-p1' : ''), [x.scope, x.area !== 'Unassigned' ? x.area : 'no area'].filter(Boolean).join(' · ')));
-        const meta = [x.next ? 'Next: ' + x.next : '', x.start ? 'last worked on ' + fmtShort(parseDay(x.start)) : ''].filter(Boolean).join(' · ');
-        if (meta) row.append(el('div', 'lw-task-meta', meta));
-        col.append(row);
-      }
-      box.append(col);
-    }
-    const later = all.filter((x) => x.status === 'Capture' || x.status === 'On-Hold');
-    if (later.length) {
-      const d = el('details', 'lw-later');
-      d.append(el('summary', '', 'Capture ' + all.filter((x) => x.status === 'Capture').length + ' · On hold ' + all.filter((x) => x.status === 'On-Hold').length + ' · show'));
-      const ul = el('ul');
-      for (const x of later) { const li = el('li', 'lw-item'); li.append(dot(x.area), link(x.name, x.url), el('span', 'lw-tag', x.status)); ul.append(li); }
-      d.append(ul);
-      box.append(d);
-    }
-  }
-
   const NEXT_UP = 3;
-  function dates() {
-    const box = $('#lw-dates');
-    if (hold(box, state('dates'))) return;
-    box.classList.remove('dash-skeleton');
-    const rows = dash.data('dates').data
-      .map((r) => ({ ...r, d: parseDay(r.date) }))
-      .filter((r) => r.d && r.d >= t && daysBetween(t, r.d) <= 90)
-      .slice(NEXT_UP, NEXT_UP + 12);  // the first NEXT_UP are under Next up in the briefing
-    if (!rows.length) { box.append(el('li', 'lw-note', 'Nothing else dated in the next 90 days.')); return; }
-    // Grouped by how soon.
-    const bucket = (n) => (n <= 7 ? 'This week' : n <= 31 ? 'Next 30 days' : 'Later');
-    const colors = { 'This week': 'var(--color-warn)', 'Next 30 days': 'var(--a-career)', Later: 'var(--cds-chart-axis)' };
-    let current = null, group = null;
-    for (const r of rows) {
-      const days = daysBetween(t, r.d);
-      if (bucket(days) !== current) {
-        current = bucket(days);
-        group = el('li', 'lw-group');
-        const head = el('div', 'lw-group-head'); head.style.setProperty('--g', colors[current]);
-        head.append(el('i'), document.createTextNode(current));
-        group.append(head);
-        box.append(group);
-      }
-      const li = el('div', 'lw-date');
-      const cal = paint(el('div', 'lw-cal'), r.area);
-      cal.append(el('span', 'lw-cal-m', d3.utcFormat('%b')(r.d)), el('span', 'lw-cal-d', d3.utcFormat('%-d')(r.d)));
-      const body = el('div', 'lw-date-body');
-      body.append(link(r.label, r.url, 'lw-item-name'));
-      const rel = el('span', 'lw-rel', (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : 'In ' + days + ' days') + ' · ' + d3.utcFormat('%A')(r.d) + (r.area !== 'Unassigned' ? ' · ' + r.area : ''));
-      if (days <= 3) rel.classList.add('is-soon');
-      body.append(rel);
-      li.append(cal, body);
-      group.append(li);
-    }
-  }
 
   /* Top right: this week's training rhythm (from the Training Plan) with dated items and birthdays as dots. */
   const RUN = /run|lauf|tempo|interval|threshold|long|race|jog|fartlek|stride/i;
@@ -1113,7 +924,7 @@ dash.calc('dates', {
     };
 
     // Today: training, then daily and P1 tasks
-    let ul = col(cols.today, 'Today · ' + d3.utcFormat('%a')(t), '#agenda', 'tasks →');
+    let ul = col(cols.today, 'Today · ' + d3.utcFormat('%a')(t));
     const wk = window.lifeWeek ? window.lifeWeek() : null;
     const td = wk && wk.days.find((d) => +d.date === +t);
     if (td && (td.session || td.plan)) {
@@ -1129,7 +940,7 @@ dash.calc('dates', {
     if (!ul.children.length) item(ul, 'Unassigned', 'Nothing daily or P1 this week', '');
 
     // Next up: the next three dated items
-    ul = col(cols.next, 'Next up', '#agenda', 'later →');
+    ul = col(cols.next, 'Next up');
     const next = state('dates') === 'ok' ? dash.data('dates').data.map((r) => ({ ...r, d: parseDay(r.date) })).filter((r) => r.d && r.d >= t).slice(0, NEXT_UP) : [];
     for (const r of next) { const n = daysBetween(t, r.d); item(ul, r.area, r.label, r.url, rel(n), n <= 3); }
     if (!next.length) item(ul, 'Unassigned', 'Nothing dated coming up', '');
@@ -1159,6 +970,6 @@ dash.calc('dates', {
     d.addEventListener('toggle', () => { try { localStorage.setItem('life-compare-open', d.open ? '1' : '0'); } catch (_) {} });
   })();
 
-  dash.onData(() => { stamp(); header(); week(); brief(); figures(); donut(); map(); detail(); tasks(); insights(); dates(); });
+  dash.onData(() => { stamp(); header(); week(); brief(); figures(); donut(); map(); detail(); });
 })();
 </script>
