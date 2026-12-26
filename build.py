@@ -44,6 +44,7 @@ PBKDF2_ITERATIONS = 600_000
 LIFE_WIKI_PAGE = "e52fc193f0954ba88c24c996b20e6182"
 PLAN_PAGE = "3fb328fe8334816ba515f1944627f287"      # Finance Plan 2027 (Tracking table: net worth, emergency fund)
 FINANCE_PAGE = PLAN_PAGE                            # the Finance content now lives on Finance Plan 2027 itself
+TRAVEL_COUNTS_PAGE = "3fb328fe8334811ab826e58b22bed26f"  # bullets "Countries: 7 / 45" under a "Travel counts" heading
 PROJECTS = ("Active Projects", "99ac0a23807847ef911c4647ec92f2da", "d7e2eda4-a2e7-4373-80b0-c09440a11edb")
 GOALS = ("Impossible List", "b4cc061661b3469ab576f5e2facb9693", "3cdebe34-6799-462f-82c9-a1507dca1647")
 TASKS = ("Task Planner", "803e0b92530f4beea2f0a5c012bda99b", "7dcac3d2-944f-482a-9394-85a9e2e8b7a2")
@@ -261,6 +262,24 @@ def page_structure(page_id: str, skip: tuple[str, ...] = ("archive",)) -> dict:
     return {"tables": tables, "lines": lines, "url": page_url(page_id)}
 
 
+def travel_counts(page_id: str) -> list[dict]:
+    """Bullets like "Countries: 7 / 45" (visited / goal) under a "Travel counts" heading -> progress bars.
+    Never fatal: if the page can't be read, the bars are simply skipped so the build still succeeds."""
+    try:
+        struct = page_structure(page_id, skip=())
+    except (NotionError, urllib.error.URLError) as e:
+        print(f"travel_counts: page not readable ({e}); skipping the bars")
+        return []
+    lines = struct.get("lines") or {}
+    heading = next((k for k in lines if "travel count" in (k or "").lower()), None)
+    out = []
+    for ln in (lines.get(heading) or []) if heading else []:
+        m = re.match(r"\s*(.+?):\s*(\d+)\s*/\s*(\d+)", ln.replace("\\", ""))
+        if m:
+            out.append({"label": m.group(1).strip(), "done": int(m.group(2)), "goal": int(m.group(3))})
+    return out
+
+
 def diagnose() -> None:
     """Say what the integration can see. Counts and yes/no only: the Actions log of a public repo is public."""
     def visible(path: str) -> str:
@@ -473,6 +492,7 @@ def collect(sample: bool) -> dict:
             "savings": query_rows(SAVINGS),
             "finance": finance_page(FINANCE_PAGE),
             "plan": finance_page(PLAN_PAGE),
+            "travel_counts": travel_counts(TRAVEL_COUNTS_PAGE),
         }
         crm = sync_crm_queue(os.environ.get("DASHBOARD_PASSWORD", ""))  # before reading the CRM, so new contacts show
         for key, src in (("people", PEOPLE), ("interactions", INTERACTIONS)):
@@ -509,7 +529,8 @@ def main() -> None:
     skills = sum(len(t["nodes"]) for b in (tree.get("config") or {}).get("branches", []) for t in b["tracks"])
     print(f"projects={len(s['projects'])} goals={len(s['goals'])} tasks={len(s['tasks'])} "
           f"wiki_chars={len(s['wiki']['text'])} skills={skills} gist={'yes' if payload.get('skill_gist') else 'no'}")
-    print(f"people={len(s.get('people') or [])} interactions={len(s.get('interactions') or [])}")
+    print(f"people={len(s.get('people') or [])} interactions={len(s.get('interactions') or [])} "
+          f"travel_counts={len(s.get('travel_counts') or [])}")
     tr = s.get("training") or {}
     print(f"training_tables={[t.get('heading') for t in tr.get('tables') or []]} training_sections={list((tr.get('lines') or {}).keys())}")
     fin = s.get("finance") or {}

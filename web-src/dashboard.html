@@ -875,7 +875,7 @@ dash.calc('dates', {
   const NEXT_UP = 3;
 
   /* Top right: this week's training rhythm (from the Training Plan) with dated items and birthdays as dots. */
-  const RUN = /run|lauf|tempo|interval|threshold|long|race|jog|fartlek|stride/i;
+  const RUN = /run|lauf|tempo|interval|threshold|long|race|jog|fartlek|stride|\bkm\b/i;
   function week() {
     const box = $('#lw-week');
     const wk = window.lifeWeek ? window.lifeWeek() : null;

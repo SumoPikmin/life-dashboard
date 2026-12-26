@@ -156,6 +156,10 @@
     </div>
   </header>
   <section class="av-strip" id="tv-strip" aria-label="Travel at a glance"></section>
+  <section class="av-card" id="tv-counts" hidden>
+    <div class="av-card-head"><h2>Places visited</h2><span class="av-note">Progress towards your travel goals</span></div>
+    <div class="av-bars" id="tv-count-bars"></div>
+  </section>
   <section class="av-card" id="tv-plan">
     <div class="av-card-head"><h2>Trip plan and travel pot</h2><span class="av-note" id="tv-plan-note"></span></div>
     <div class="av-chart" id="tv-chart"></div>
@@ -571,6 +575,17 @@
     const upcoming = list.filter((x) => x.span.b >= nowM && x.span.a === x.span.b).sort((a, b) => a.span.a - b.span.a);
     const next = upcoming.find((x) => x.cost > 0) || upcoming[0];
 
+    // Places visited: "Countries: 7 / 45" bullets from the travel page, as progress bars.
+    const counts = data('travel_counts') || [];
+    const cc = $('#tv-counts'), cb = $('#tv-count-bars'); cb.replaceChildren();
+    cc.hidden = !counts.length;
+    for (const c of counts) {
+      const row = el('div', 'av-bar'); const g = c.goal || 0, dn = c.done || 0;
+      row.append(el('span', '', c.label), el('span', 'av-sub', dn + ' of ' + g));
+      const m = el('div', 'av-meter'); const f = el('span'); f.style.width = (g ? Math.min(1, dn / g) : 0) * 100 + '%'; m.append(f); row.append(m);
+      cb.append(row);
+    }
+
     const res = travelChart(list, line, nowM);
     const nextYear = goals.filter((g) => g.scope === 'Next Year' && g.status !== 'Done');
     const done = goals.filter((g) => g.status === 'Done');
@@ -635,32 +650,39 @@
     const tb = trTable(tr, /week by week/i);
     if (!tb) return { weeks: [], title: '' };
     const { head, rows } = split(tb);
-    const c = { n: colOf(head, /^week/i, 0), phase: colOf(head, /phase/i, 1), start: colOf(head, /start/i, 2), km: colOf(head, /km/i, 3), focus: colOf(head, /focus/i, 4),
-      tue: colOf(head, /tue/i, 5), thu: colOf(head, /thu/i, 6), sun: colOf(head, /sun/i, 7), note: colOf(head, /note/i, 8) };
+    // Columns: Week, Phase · focus, Starts, Run km, Mon, Tue, Thu, Sat, Bouldering. The long run is Saturday.
+    const c = { n: colOf(head, /^week/i, 0), pf: colOf(head, /phase/i, 1), start: colOf(head, /start/i, 2), km: colOf(head, /km/i, 3),
+      mon: colOf(head, /^mon/i, 4), tue: colOf(head, /^tue/i, 5), thu: colOf(head, /^thu/i, 6), sat: colOf(head, /^sat/i, 7), boulder: colOf(head, /boulder/i, 8), note: colOf(head, /note/i, -1) };
     const weeks = rows.map((r) => {
       const start = parseDay(r[c.start]);
       const nums = (r[c.km] || '').match(/\d+(?:[.,]\d+)?/g) || [];
-      return { n: clean(r[c.n]), phase: clean(r[c.phase]), start, km: clean(r[c.km]), kmMax: nums.length ? Math.max(...nums.map(Number)) : 0, focus: clean(r[c.focus]),
-        tue: clean(r[c.tue]), thu: clean(r[c.thu]), sun: clean(r[c.sun]), note: clean(r[c.note]) };
+      const pf = clean(r[c.pf]).split('·');
+      return { n: clean(r[c.n]), phase: clean(pf[0]), focus: clean(pf.slice(1).join('·')), start, km: clean(r[c.km]), kmMax: nums.length ? Math.max(...nums.map(Number)) : 0,
+        mon: clean(r[c.mon]), tue: clean(r[c.tue]), thu: clean(r[c.thu]), sat: clean(r[c.sat]), boulder: clean(r[c.boulder]), note: c.note >= 0 ? clean(r[c.note]) : '' };
     }).filter((w) => w.start);
     return { weeks, title: clean(tb.heading).replace(/\s*[—–-]\s*week by week/i, '') };
   }
+
+  /* The week's sessions by weekday, from the block table: long run Saturday, bouldering Wednesday (+ optional Sunday). */
+  function weekPlan(w) {
+    if (!w) return {};
+    return { Mon: w.mon, Tue: w.tue, Wed: w.boulder, Thu: w.thu, Fri: '', Sat: w.sat, Sun: w.boulder };
+  }
+  const OPTIONAL_DAY = { Sun: true };
 
   window.lifeWeek = () => {
     const tr = data('training');
     if (!tr) return null;
     const { weeks, title } = blockWeeks(tr);
     const current = weeks.find((w) => t >= w.start && days(w.start, t) < 7);
-    const ws = trTable(tr, /weekly (structure|rhythm)/i);
-    const base = ws ? split(ws).rows : [];
+    const plan = weekPlan(current);
     const monday = new Date(t); monday.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7));
     return {
       week: current ? (title ? title + ' · ' : '') + 'wk ' + current.n + '/' + weeks.length : '',
       km: current ? current.km : '',
       days: DAYS.map((day, i) => {
         const date = new Date(monday); date.setUTCDate(monday.getUTCDate() + i);
-        const row = base.find((r) => (r[0] || '').trim().slice(0, 3).toLowerCase() === day.toLowerCase()) || [];
-        return { day, date, session: clean(row[1]), notes: clean(row[2]), plan: current ? { Tue: current.tue, Thu: current.thu, Sun: current.sun }[day] || '' : '' };
+        return { day, date, session: clean(plan[day] || ''), notes: '', plan: '' };
       }),
     };
   };
@@ -671,30 +693,26 @@
     const { weeks, title } = blockWeeks(tr);
     const current = weeks.find((w) => t >= w.start && days(w.start, t) < 7);
     const next = weeks.find((w) => w.start > t);
-    const ws = trTable(tr, /weekly (structure|rhythm)/i);
-    const base = ws ? split(ws).rows : [];
     const lines = tr.lines || {};
 
-    // This week
+    // This week: each day's session from the current block week (Mon, Tue, Thu, Sat, bouldering Wed + optional Sun).
     const monday = new Date(t); monday.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7));
     const daysBox = $('#tr-days'); daysBox.replaceChildren();
-    const planFor = { Tue: current && current.tue, Thu: current && current.thu, Sun: current && current.sun };
+    const plan = weekPlan(current);
     DAYS.forEach((d, i) => {
       const date = new Date(monday); date.setUTCDate(monday.getUTCDate() + i);
-      const row = base.find((r) => (r[0] || '').trim().slice(0, 3).toLowerCase() === d.toLowerCase()) || [];
-      const session = clean(row[1]) || '—', notes = clean(row[2]);
-      const box = el('div', 'tr-day' + (+date === +t ? ' is-today' : date < t ? ' is-past' : '') + (/rest/i.test(session) ? ' is-rest' : ''));
+      const session = clean(plan[d] || ''), rest = !session;
+      const box = el('div', 'tr-day' + (+date === +t ? ' is-today' : date < t ? ' is-past' : '') + (rest ? ' is-rest' : ''));
       const h = el('div', 'tr-day-h'); h.append(el('strong', '', d), el('span', '', +date === +t ? 'Today' : fmtShort(date)));
-      box.append(h, el('div', 'tr-day-s', session));
-      if (planFor[d]) box.append(el('div', 'tr-day-d is-plan', planFor[d]));
-      if (notes && notes !== '—') box.append(el('div', 'tr-day-n', notes));
+      box.append(h, el('div', 'tr-day-s', session || 'Rest'));
+      if (OPTIONAL_DAY[d] && session) box.append(el('div', 'tr-day-n', 'optional'));
       daysBox.append(box);
     });
-    if (!base.length) daysBox.append(el('p', 'av-empty', 'Add a "Weekly structure" table to your Training Plan page.'));
+    if (!current) daysBox.append(el('p', 'av-empty', next ? 'No block this week — the next starts ' + fmtLong(next.start) + '.' : 'Add a "… week by week" table to your Training Plan page.'));
     $('#tr-week-title').textContent = current ? 'This week · ' + (title ? title + ' week ' : 'Week ') + current.n + ' of ' + weeks.length : 'This week';
     $('#tr-week-note').textContent = current ? [current.phase, current.focus, current.km].filter(Boolean).join(' · ')
       : next ? (title || 'Next block') + ' starts ' + fmtLong(next.start) + ' (in ' + Math.ceil(days(t, next.start) / 7) + ' weeks)' : '';
-    $('#tr-week-foot').textContent = current && current.note ? 'This week: ' + current.note : (lines['Weekly structure'] || []).join(' ');
+    $('#tr-week-foot').textContent = current && current.note ? 'This week: ' + current.note : current && current.focus ? 'Focus: ' + current.focus : '';
 
     // The block
     const chart = $('#tr-block-chart'); chart.replaceChildren();
@@ -733,7 +751,7 @@
       h.append(el('strong', '', 'Week ' + w.n + (w === current ? ' · this week' : w === after ? ' · next week' : '')), el('span', 'av-note', [fmtShort(w.start) + '–' + fmtShort(end), w.phase, w.focus, w.km].filter(Boolean).join(' · ')));
       if (w === current) { det.append(h, el('p', 'av-note', 'This week’s sessions are in the week view above. Tap another bar to see that week.')); return renderPlan(tr, current, weeks); }
       const runs = el('div', 'tr-runs');
-      for (const [k, v] of [['Tue · quality', w.tue], ['Thu · run or Hyrox', w.thu], ['Sun · long', w.sun]]) { if (!v) continue; const r = el('div', 'tr-run'); r.append(el('span', '', k), document.createTextNode(v)); runs.append(r); }
+      for (const [k, v] of [['Mon', w.mon], ['Tue · quality', w.tue], ['Wed · bouldering', w.boulder], ['Thu', w.thu], ['Sat · long', w.sat]]) { if (!v) continue; const r = el('div', 'tr-run'); r.append(el('span', '', k), document.createTextNode(v)); runs.append(r); }
       det.append(h, runs);
       if (w.note) det.append(el('p', 'av-note', w.note));
     }
@@ -744,6 +762,10 @@
     // Paces: the block's zones (current column marked) and your general run-type paces.
     const pb = $('#tr-paces'); pb.replaceChildren();
     const pz = trTable(tr, /pace zones/i);
+    const rt = pz ? null : trTable(tr, /benchmark/i);  // older run-type paces only when there are no block zones
+    const bm = (tr.lines || {})[Object.keys(tr.lines || {}).find((k) => /benchmark/i.test(k))] || [];
+    // Hide the Paces card entirely when there is no pace table at all.
+    $('#hv-paces').hidden = !(pz || rt || bm.length);
     if (pz) {
       const { head, rows } = split(pz);
       let nowCol = -1;
@@ -751,11 +773,8 @@
       $('#tr-pace-note').textContent = nowCol > 0 ? 'Marked: the paces for week ' + focusWeek.n : '';
       pb.append(tableEl(head, rows, nowCol));
     }
-    const rt = pz ? null : trTable(tr, /benchmark/i);  // older run-type paces only when there are no block zones
     if (rt) { const { head, rows } = split(rt); pb.append(el('p', 'av-note', 'General run types'), tableEl(head, rows.filter((r) => r.some((c) => clean(c))), -1)); }
-    const bm = (tr.lines || {})[Object.keys(tr.lines || {}).find((k) => /benchmark/i.test(k))] || [];
     if (bm.length) { const ul = el('ul'); bm.forEach((l) => ul.append(el('li', '', l))); const d = el('div', 'tr-plan'); d.append(el('h3', '', 'Benchmarks'), ul); pb.append(d); }
-    if (!pb.childElementCount) pb.append(el('p', 'av-empty', 'No pace tables on your Training Plan page.'));
 
     // Goals, rules, supplement
     const box = $('#tr-plan'); box.replaceChildren();

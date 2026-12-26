@@ -75,6 +75,8 @@
   .sk-node.is-open { border: 1.5px solid var(--a); box-shadow: 0 0 0 3px color-mix(in oklab, var(--a) 14%, transparent); }
   .sk-node.is-lock { opacity: .5; }
   .sk-node.is-ooo { border-style: dashed; }
+  .sk-node.is-notion { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--a) 55%, var(--color-panel)); }
+  .sk-node.is-notion .sk-node-m { color: var(--a); }
   .sk-ready { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs) var(--cds-gap-sm); align-items: center; }
   .sk-chip { font: inherit; font-size: var(--cds-font-size-caption); cursor: pointer; line-height: 1.7; padding: 0 var(--cds-pad-sm); border-radius: 999px; color: var(--color-fg); background: color-mix(in oklab, var(--a) 14%, transparent); border: 1px solid transparent; }
   .sk-chip:hover { border-color: var(--a); }
@@ -171,7 +173,9 @@ window.SkillTree = (() => {
   const todayStr = () => ymd(new Date());
   const hue = (b) => HUE[b.id] || b.color || 'var(--cds-chart-muted)';
   const key = (t, n) => t.id + '#' + n.id;
-  const isDone = (t, id) => !!st.done[t.id + '#' + id];
+  const isDone = (t, id) => !!st.done[t.id + '#' + id] || !!notionDone()[t.id + '#' + id];
+  const doneAt = (t, n) => st.done[key(t, n)] || notionDone()[key(t, n)] || '';
+  const isNotion = (t, n) => !st.done[key(t, n)] && !!notionDone()[key(t, n)];
   const present = (t) => TIERS.filter((x) => t.nodes.some((n) => n.tier === x));
   const ofTier = (t, tier) => t.nodes.filter((n) => n.tier === tier);
   const hasReq = (n) => n.requires && n.requires.length > 0;
@@ -207,6 +211,25 @@ window.SkillTree = (() => {
   const AREAS = ['Health & Fitness', 'Travel & Adventure', 'Finance', 'Social', 'Career', 'Learning', 'Home & Admin'];
   const AREA_HUE = { 'Health & Fitness': 'var(--a-health)', 'Travel & Adventure': 'var(--a-travel)', Finance: 'var(--a-finance)', Social: 'var(--a-social)', Career: 'var(--a-career)', Learning: 'var(--a-learning)', 'Home & Admin': 'var(--a-home)' };
   const impossible = () => (window.dash && dash.data('items').status === 'ok' ? dash.data('items').data.filter((x) => x.kind === 'goal' && x.status !== 'Archived') : []);
+
+  /* Skills marked Done on the Impossible List in Notion: a goal with Status "Done" unlocks the node named in its
+     "Skill Node" property (e.g. "running#ru_half"; "Achieved on" is the date). These are read live from Notion and
+     NOT saved to the gist, so if the status changes back the node locks again. Recomputed whenever the goals reload. */
+  let _nd = { src: null, map: {} };
+  function notionDone() {
+    const g = (window.dash && dash.data('goals').status === 'ok') ? dash.data('goals').data : null;
+    if (g !== _nd.src) {
+      const map = {};
+      for (const row of g || []) {
+        if ((row.Status || '') !== 'Done') continue;
+        const node = String(row['Skill Node'] || '').replace(/\\/g, '').replace(/\s+/g, '');  // "\_" and stray spaces may arrive from Notion
+        if (!/^[^#]+#[^#]+$/.test(node)) continue;
+        map[node] = (row['date:Achieved on:start'] || '').slice(0, 10) || '?';
+      }
+      _nd = { src: g, map };
+    }
+    return _nd.map;
+  }
 
   // ---------- GitHub gist
   const api = (method, body) => fetch('https://api.github.com/gists/' + gistId, {
@@ -305,6 +328,10 @@ window.SkillTree = (() => {
   function snapshot() { undo.push(JSON.stringify(st)); if (undo.length > 80) undo.shift(); }
   function nodeClick(t, n) {
     const k = key(t, n);
+    if (notionDone()[k]) {
+      window.alert('"' + n.title + '" is marked Done on your Impossible List in Notion, so the skill tree shows it unlocked. Change that goal\u2019s status in Notion to lock it again.');
+      return;
+    }
     if (st.done[k]) { snapshot(); delete st.done[k]; }
     else {
       if (!unlockable(t, n) && !window.confirm('"' + n.title + '" is locked. ' + lockReason(t, n) + '.\n\nUnlock it anyway? It will show as taken out of order.')) return;
@@ -495,9 +522,10 @@ window.SkillTree = (() => {
 
     const tip = el('div', 'sk-tip'); tip.hidden = true;
     const show = (t, n, node) => {
-      const s = stateOf(t, n), ooo = s === 'done' && !unlockable(t, n), d = st.done[key(t, n)];
-      const line = s === 'done' ? (d === '?' ? 'Unlocked earlier' : 'Unlocked ' + d) + (ooo ? ', out of order' : '') + ' · click to lock'
-        : s === 'open' ? 'Ready · click to unlock' : lockReason(t, n);
+      const s = stateOf(t, n), ooo = s === 'done' && !unlockable(t, n), d = doneAt(t, n), nd = isNotion(t, n);
+      const line = s !== 'done' ? (s === 'open' ? 'Ready · click to unlock' : lockReason(t, n))
+        : nd ? 'Marked Done in Notion' + (d && d !== '?' ? ' (' + d + ')' : '') + ' · controlled in Notion'
+        : (d === '?' ? 'Unlocked earlier' : 'Unlocked ' + d) + (ooo ? ', out of order' : '') + ' · click to lock';
       tip.replaceChildren(el('div', 'sk-tip-h', n.tier + ' · ' + nodeXp(n) + ' XP'), el('div', '', n.title), el('div', '', line));
       tip.hidden = false;
       const bb = tree.getBoundingClientRect(), r = node.getBoundingClientRect();
@@ -506,12 +534,12 @@ window.SkillTree = (() => {
     };
     for (const c of cols) for (const n of c.t.nodes) {
       const p = pos[key(c.t, n)]; if (!p) continue;
-      const s = stateOf(c.t, n), ooo = s === 'done' && !unlockable(c.t, n);
-      const node = el('button', 'sk-node is-' + s + (ooo ? ' is-ooo' : ''));
+      const s = stateOf(c.t, n), ooo = s === 'done' && !unlockable(c.t, n), nd = isNotion(c.t, n);
+      const node = el('button', 'sk-node is-' + s + (ooo ? ' is-ooo' : '') + (nd ? ' is-notion' : ''));
       node.type = 'button';
       node.style.left = p.x - NW / 2 + 'px'; node.style.top = p.y - NH / 2 + 'px'; node.style.width = NW + 'px'; node.style.height = NH + 'px';
-      node.setAttribute('aria-label', n.title + ', ' + (s === 'done' ? 'unlocked, click to lock' : s === 'open' ? 'ready, click to unlock' : 'locked'));
-      node.append(el('span', 'sk-node-t', n.title), el('span', 'sk-node-m', nodeXp(n) + ' XP' + (s === 'done' ? ' · ✓' : s === 'open' ? ' · ready' : ' · locked')));
+      node.setAttribute('aria-label', n.title + ', ' + (s === 'done' ? (nd ? 'done in Notion' : 'unlocked, click to lock') : s === 'open' ? 'ready, click to unlock' : 'locked'));
+      node.append(el('span', 'sk-node-t', n.title), el('span', 'sk-node-m', nodeXp(n) + ' XP' + (s === 'done' ? (nd ? ' · ◆ Notion' : ' · ✓') : s === 'open' ? ' · ready' : ' · locked')));
       node.addEventListener('mouseenter', () => show(c.t, n, node));
       node.addEventListener('focus', () => show(c.t, n, node));
       node.addEventListener('mouseleave', () => { tip.hidden = true; });
@@ -561,7 +589,7 @@ window.SkillTree = (() => {
           done: t.nodes.filter((n) => stateOf(t, n) === 'done').length,
           xp: t.nodes.filter((n) => stateOf(t, n) === 'done').reduce((s, n) => s + nodeXp(n), 0),
           ready: t.nodes.filter((n) => stateOf(t, n) === 'open').map((n) => ({ title: n.title, tier: n.tier, xp: nodeXp(n) })),
-          latest: t.nodes.map((n) => ({ title: n.title, at: st.done[key(t, n)] })).filter((x) => x.at && x.at !== '?').sort((p, q) => q.at.localeCompare(p.at))[0] || null,
+          latest: t.nodes.map((n) => ({ title: n.title, at: doneAt(t, n) })).filter((x) => x.at && x.at !== '?').sort((p, q) => q.at.localeCompare(p.at))[0] || null,
         })),
       };
     },
